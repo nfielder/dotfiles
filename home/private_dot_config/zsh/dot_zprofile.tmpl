@@ -8,8 +8,15 @@ export SAVEHIST=10000
 
 {{- if not (or .headless .ephemeral) }}
 
-# start ssh-agent config
+# ssh-agent config: prefer an existing working agent (e.g. GNOME's
+# gcr-ssh-agent), and only fall back to a private agent if none is available.
 SSH_ENV="$HOME/.ssh/agent-environment"
+
+function _ssh_agent_available {
+    [[ -n "$SSH_AUTH_SOCK" && -S "$SSH_AUTH_SOCK" ]] || return 1
+    ssh-add -l >/dev/null 2>&1
+    (( $? < 2 ))
+}
 
 function start_ssh_agent {
     /usr/bin/ssh-agent | sed 's/^echo/#echo/' > "${SSH_ENV}"
@@ -17,14 +24,11 @@ function start_ssh_agent {
     . "${SSH_ENV}" > /dev/null
 }
 
-# Source SSH settings, if applicable
+if ! _ssh_agent_available; then
+    [[ -f "${SSH_ENV}" ]] && . "${SSH_ENV}" > /dev/null 2>&1
 
-if [ -f "${SSH_ENV}" ]; then
-    . "${SSH_ENV}" > /dev/null
-    ps -ef | grep ${SSH_AGENT_PID} | grep ssh-agent$ > /dev/null || {
-        start_ssh_agent;
-    }
-else
-    start_ssh_agent;
+    if ! _ssh_agent_available; then
+        start_ssh_agent
+    fi
 fi
 {{- end }}
